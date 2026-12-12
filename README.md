@@ -4,10 +4,12 @@ Shows the progress and estimated end of long-running work in a right-sidebar pan
 
 ## Install on a device
 
-1. Unzip the folder anywhere on that device.
-2. Run `orca plugin install <that folder>`, then run the same command again with the `--approve` value it prints.
+1. Run `orca plugin install aptaheri94-ai/orca-progress-panel`.
+2. Run the same command again with the `--approve` value it prints.
 3. Only on a device that works against an Orca server: in Orca's right sidebar open Ports, press Add,
    and forward Remote Port `47600` to Local Port `47601`. The panel then shows the server's work too.
+
+Later versions arrive with `orca plugin update --all`, or Orca's own plugin updates.
 
 ## How work gets reported
 
