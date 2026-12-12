@@ -17,6 +17,10 @@
       }
       .empty { color: var(--soft); font-size: 12px; margin: 0; }
       .task { margin-bottom: 24px; }
+      .note { display: flex; gap: 10px; align-items: flex-start; }
+      .note > div { min-width: 0; }
+      .mark { width: 18px; height: 18px; border-radius: 50%; flex: none; margin-top: 1px; display: grid; place-items: center; background: var(--fill); color: var(--on-fill); font-size: 11px; font-weight: 700; }
+      .mark svg { width: 12px; height: 12px; }
       .task.failed { --fill: var(--orca-destructive); --on-fill: var(--orca-destructive-foreground); }
       .row { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
       .title { font-weight: 500; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -58,9 +62,12 @@
       const TICK = '<svg viewBox="0 0 12 12"><path d="M2.5 6.2l2.3 2.3 4.7-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>'
 
       function timeText(t) {
-        const took = t.took ? ' in ' + mmss(t.took) : ''
-        if (t.state === 'done') return 'Done' + took
-        if (t.state === 'failed') return 'Failed' + took
+        if (t.state !== 'running') {
+          // finished work: who, when, how long
+          const done = t.state === 'done'
+          return [t.agent, (done ? 'finished ' : 'failed ') + hhmm(t.updated),
+            t.took ? (done ? 'took ' : 'after ') + mmss(t.took) : ''].filter(Boolean).join(', ')
+        }
         if (!t.end) return ''
         const left = Math.ceil((t.end - Date.now()) / 1000)
         return left > 0 ? mmss(left) + ' left, ends about ' + hhmm(t.end) : 'expected end was ' + hhmm(t.end)
@@ -72,6 +79,18 @@
         if (!tasks.length) { list.append(el('p', 'empty', 'No long-running work right now.')); return }
         for (const t of tasks) {
           const box = el('div', 'task ' + t.state)
+          if (t.state !== 'running') {
+            // the bar gives way to a short note
+            box.classList.add('note')
+            const mark = el('span', 'mark')
+            if (t.state === 'done') mark.innerHTML = TICK
+            else mark.textContent = '!'
+            const text = el('div')
+            text.append(el('div', 'title', t.title), el('div', 'soft time', timeText(t)))
+            box.append(mark, text)
+            list.append(box)
+            continue
+          }
           const head = el('div', 'row')
           head.append(el('span', 'title', t.title), el('span', 'chip num', Math.floor(t.pct) + '%'))
           box.append(head)
@@ -97,7 +116,7 @@
           }
           const foot = el('div', 'row soft')
           const time = el('span', 'time', timeText(t))
-          foot.append(el('span', '', t.count || ''), time)
+          foot.append(el('span', '', [t.agent, t.count].filter(Boolean).join(', ')), time)
           box.append(foot)
           list.append(box)
         }
