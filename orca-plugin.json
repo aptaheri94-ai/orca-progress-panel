@@ -1,0 +1,31 @@
+{
+  "manifestVersion": 2,
+  "id": "progress-bar",
+  "name": "Progress",
+  "version": "0.4.0",
+  "description": "Shows the progress and estimated end of long-running work.",
+  "engines": {
+    "orca": ">=1.4.248"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.mjs",
+  "contributes": {
+    "panels": [
+      {
+        "id": "progress-bar",
+        "title": "Progress",
+        "icon": "gauge",
+        "entry": "panel/index.html"
+      }
+    ],
+    "statusBarItems": [
+      {
+        "id": "progress",
+        "icon": "gauge",
+        "text": "Progress",
+        "tooltip": "Long-running work. Open the Progress panel for details."
+      }
+    ]
+  }
+}

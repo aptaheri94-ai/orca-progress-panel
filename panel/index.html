@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      body {
+        margin: 0;
+        padding: 14px;
+        font: 13px var(--orca-font-sans, system-ui, sans-serif);
+        color: var(--orca-foreground);
+        background: var(--orca-background);
+        --fill: var(--orca-primary);
+        --on-fill: var(--orca-primary-foreground);
+        /* mixed from the text colour: Orca's muted tokens gave no visible track in the panel */
+        --soft: color-mix(in srgb, var(--orca-foreground) 62%, transparent);
+        --track: color-mix(in srgb, var(--orca-foreground) 14%, transparent);
+      }
+      .empty { color: var(--soft); font-size: 12px; margin: 0; }
+      .task { margin-bottom: 24px; }
+      .task.failed { --fill: var(--orca-destructive); --on-fill: var(--orca-destructive-foreground); }
+      .row { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+      .title { font-weight: 500; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .chip { background: color-mix(in srgb, var(--fill) 16%, transparent); color: var(--fill); font-weight: 600; font-size: 12px; padding: 2px 9px; border-radius: 999px; }
+      .soft { color: var(--soft); font-size: 12px; }
+      .num { font-variant-numeric: tabular-nums; }
+      .track { background: var(--track); border-radius: 999px; overflow: hidden; height: 6px; margin: 12px 0 10px; }
+      .fill { background: var(--fill); height: 100%; border-radius: inherit; }
+      .steps { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; margin: 14px 0 10px; }
+      .step { position: relative; text-align: center; min-width: 0; }
+      /* the line to the next step fills as this step progresses (--f is 0 to 1) */
+      .step:not(:last-child)::before { content: ''; position: absolute; top: 10px; left: calc(50% + 15px); width: calc(100% - 30px); height: 2px; border-radius: 2px;
+        background: linear-gradient(90deg, var(--fill) calc(var(--f) * 100%), var(--track) calc(var(--f) * 100%)); }
+      .node { width: 22px; height: 22px; border-radius: 50%; margin: 0 auto; display: grid; place-items: center; box-sizing: border-box; border: 2px solid var(--track); }
+      .node svg { width: 12px; height: 12px; display: none; }
+      .step.done .node { background: var(--fill); border-color: var(--fill); color: var(--on-fill); }
+      .step.done .node svg { display: block; }
+      .step.now .node { border-color: var(--fill); }
+      .step.now .node::after { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--fill); }
+      .running .step.now .node::after { animation: pulse 1.6s ease-in-out infinite; }
+      .step span { display: block; margin-top: 6px; padding: 0 2px; font-size: 11.5px; color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .step.now span { color: var(--orca-foreground); font-weight: 600; }
+      @keyframes pulse { 50% { transform: scale(0.55); opacity: 0.6; } }
+      @media (prefers-reduced-motion: reduce) { .running .step.now .node::after { animation: none; } }
+    </style>
+  </head>
+  <body>
+    <div id="list"></div>
+    <script>
+      const list = document.getElementById('list')
+      const el = (tag, cls, text) => {
+        const node = document.createElement(tag)
+        if (cls) node.className = cls
+        if (text !== undefined) node.textContent = text
+        return node
+      }
+      const mmss = s => Math.floor(s / 60) + ':' + String(Math.round(s) % 60).padStart(2, '0')
+      const hhmm = ms => new Date(ms).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
+      const TICK = '<svg viewBox="0 0 12 12"><path d="M2.5 6.2l2.3 2.3 4.7-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+
+      function timeText(t) {
+        const took = t.took ? ' in ' + mmss(t.took) : ''
+        if (t.state === 'done') return 'Done' + took
+        if (t.state === 'failed') return 'Failed' + took
+        if (!t.end) return ''
+        const left = Math.ceil((t.end - Date.now()) / 1000)
+        return left > 0 ? mmss(left) + ' left, ends about ' + hhmm(t.end) : 'expected end was ' + hhmm(t.end)
+      }
+
+      let tasks = []
+      function render() {
+        list.replaceChildren()
+        if (!tasks.length) { list.append(el('p', 'empty', 'No long-running work right now.')); return }
+        for (const t of tasks) {
+          const box = el('div', 'task ' + t.state)
+          const head = el('div', 'row')
+          head.append(el('span', 'title', t.title), el('span', 'chip num', Math.floor(t.pct) + '%'))
+          box.append(head)
+          if (t.stages) {
+            // stepper: finished stages get a tick, the first unfinished one is the current stage
+            const current = t.stages.findIndex(s => s.fill < 1)
+            const steps = el('div', 'steps')
+            t.stages.forEach((s, i) => {
+              const step = el('div', 'step ' + (s.fill >= 1 ? 'done' : i === current ? 'now' : 'next'))
+              step.style.setProperty('--f', s.fill)
+              const node = el('div', 'node')
+              node.innerHTML = TICK
+              step.append(node, el('span', '', s.name))
+              steps.append(step)
+            })
+            box.append(steps)
+          } else {
+            const track = el('div', 'track')
+            const inner = el('div', 'fill')
+            inner.style.width = t.pct + '%'
+            track.append(inner)
+            box.append(track)
+          }
+          const foot = el('div', 'row soft')
+          const time = el('span', 'time', timeText(t))
+          foot.append(el('span', '', t.count || ''), time)
+          box.append(foot)
+          list.append(box)
+        }
+      }
+      // only the countdown text changes between updates from the worker
+      setInterval(() => {
+        document.querySelectorAll('.time').forEach((node, i) => { node.textContent = timeText(tasks[i]) })
+      }, 1000)
+
+      orca.plugin.on('tasks.changed', payload => { tasks = payload.tasks; render() })
+      orca.plugin.request('tasks.get', {}).then(
+        answer => { tasks = answer.tasks; render() },
+        error => { list.replaceChildren(el('p', 'empty', 'Cannot read progress: ' + error.message)) }
+      )
+    </script>
+  </body>
+</html>
