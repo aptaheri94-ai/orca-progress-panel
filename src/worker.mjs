@@ -4,9 +4,12 @@ import fs from 'node:fs'
 import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
+import { cleanUsage, fetchUsage, usageItem } from './usage.mjs'
 
 const DIR = path.join(os.homedir(), '.orca-progress')
 const POLL_MS = 2000
+const USAGE_FETCH_MS = 5 * 60 * 1000
+const USAGE_SHOW_MS = 30 * 1000
 // Every device serves its own tasks on SERVE_PORT, to itself only (127.0.0.1).
 // A device that works against an Orca server forwards the server's SERVE_PORT to its own
 // REMOTE_PORT in Orca's Ports panel; the worker then shows the server's tasks too.
@@ -44,6 +47,13 @@ async function readRemoteTasks() {
 
 const allTasks = async () => [...readTasks(), ...(await readRemoteTasks())].sort((a, b) => b.updated - a.updated)
 
+async function readRemoteUsage() {
+  try {
+    const answer = await fetch(`http://127.0.0.1:${REMOTE_PORT}/usage`, { signal: AbortSignal.timeout(1500) })
+    return cleanUsage((await answer.json()).usage)
+  } catch { return null } // nothing forwarded, or the server runs an older version
+}
+
 const hhmm = ms => new Date(ms).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
 
 function statusText(t) {
@@ -54,11 +64,16 @@ function statusText(t) {
 
 export default function activate(orca) {
   let last = ''
+  let usage = null // last good reading of this device's own key; a failed read keeps it until it goes stale
   orca.panels.handle('tasks.get', async () => ({ tasks: await allTasks() }))
 
   const server = http.createServer((request, response) => {
-    if (request.method !== 'GET' || request.url !== '/tasks') { response.writeHead(404).end(); return }
-    response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ tasks: readTasks() }))
+    const body = request.method !== 'GET' ? null
+      : request.url === '/tasks' ? { tasks: readTasks() }
+      : request.url === '/usage' ? { usage }
+      : null
+    if (!body) { response.writeHead(404).end(); return }
+    response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(body))
   })
   server.on('error', error => orca.log(`cannot serve tasks on port ${SERVE_PORT}: ${error.message}`))
   server.listen(SERVE_PORT, '127.0.0.1')
@@ -87,4 +102,23 @@ export default function activate(orca) {
   }
   poll()
   setInterval(poll, POLL_MS)
+
+  let shown = ''
+  let remoteUsage = null
+  const showUsage = async () => {
+    remoteUsage = (await readRemoteUsage()) ?? remoteUsage
+    const item = usageItem(usage ?? remoteUsage)
+    const json = JSON.stringify(item)
+    if (json === shown) return
+    shown = json
+    orca.host.call('statusBar.update', item)
+      .catch(error => { shown = ''; orca.log('statusBar.update: ' + error.message) })
+  }
+  const refreshUsage = async () => {
+    try { usage = await fetchUsage() } catch (error) { orca.log(error.message) }
+    await showUsage()
+  }
+  refreshUsage()
+  setInterval(refreshUsage, USAGE_FETCH_MS)
+  setInterval(showUsage, USAGE_SHOW_MS)
 }
